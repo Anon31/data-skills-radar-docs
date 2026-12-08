@@ -1,6 +1,7 @@
 # JetBrains IDEs
 .idea/
 
-# Boîte de partage locale (Cours PDF/PPTX, Notes Notion & Rapports PDF) — Non publiés sur GitHub
+# Boîte de partage locale (Cours PDF/PPTX, Rapports & Master Guides) — Non publiés sur GitHub
 assets/notes/
 assets/reports/
+assets/guides/

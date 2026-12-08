@@ -13,7 +13,7 @@ The **Data Skills Radar** project is split into 4 micro-repositories to ensure c
 
 - 🎨 **[Frontend UI (`data-skills-radar-app`)](https://github.com/Anon31/data-skills-radar-app):** Angular 22 (Zoneless, Signals, `httpResource`) + Tailwind CSS v4 + PrimeNG 22 + Apache ECharts application acting as the Business Intelligence dashboard (`https://app.dataskills.thomasnoel.dev`).
 - ⚙️ **[Backend API (`data-skills-radar-api`)](https://github.com/Anon31/data-skills-radar-api):** NestJS 12 modular application coupling PostgreSQL 16 (Prisma 7 OLTP), HashiCorp Vault 1.15 (Shamir & AppRole Zero-Trust), and DuckDB In-Process (Zero-ETL OLAP) (`https://api.dataskills.thomasnoel.dev`).
-- 🐘 **[Data Lakehouse (`data-skills-radar-lakehouse`)](https://github.com/Anon31/data-skills-radar-lakehouse):** Python 3.12 / PySpark / SciPy infrastructure for Big Data ingestion (Redpanda + OAuth2 bots) and Medallion processing (`Bronze → Silver → Gold`) on OVHcloud Object Storage S3 (`Gravelines 1-AZ`).
+- 🦆 **[Data Lakehouse (`data-skills-radar-lakehouse`)](https://github.com/Anon31/data-skills-radar-lakehouse):** Python 3.12 / Redpanda / `dbt-duckdb` / SciPy ELT infrastructure for Big Data ingestion into `bronze/` and Medallion Parquet transformations (`silver/` & `gold/` with Data Quality tests and `--target dev` / `--target prod`) on OVHcloud Object Storage S3 (`Gravelines 1-AZ`, `SSE-OMK`).
 - 📖 **Documentation (This repository):** Powered by Docsify and containerized with Nginx Alpine (`https://docs.dataskills.thomasnoel.dev`) to serve as the unified technical portal.
 
 ```mermaid
@@ -36,19 +36,19 @@ graph TD
         S2(("🌐 APIs France Travail\n(Offres v2, ROME 4.0, ROMEO)")):::source
     end
 
-    subgraph "2. Ingestion Hybride Lambda (Python)"
+    subgraph "2. Ingestion Hybride ELT (Python & Redpanda)"
         Bot["🤖 Bots Python (Batch)\nColumn Pruning & Throttling"]:::ingest
-        StreamBot["🤖 Producteur Python (OAuth2)\nCollecte Continue"]:::ingest
+        StreamBot["🤖 Producteur / Consommateur Python\nCollecte Continue (OAuth2)"]:::ingest
         Redpanda["🦝 Redpanda (Docker sans JVM)\nTopic : raw.job.offers"]:::stream
     end
 
-    subgraph "3. Data Lakehouse Cloud (OVH Object Storage S3 - Gravelines 1-AZ)"
-        OVHS3[("☁️ OVH Object Storage S3\ndsr-bronze-s3 | dsr-silver-s3 | dsr-gold-s3")]:::storage
-        Iceberg["🧊 Apache Parquet & Iceberg\n(Architecture Medallion ACID)"]:::storage
+    subgraph "3. Data Lakehouse Cloud (OVH Object Storage S3 - Gravelines 1-AZ · SSE-OMK)"
+        OVHS3[("☁️ OVH Object Storage S3 (2 Buckets Env)\ndsr-staging-s3 (Dev + Staging) | dsr-prod-s3 (Prod)\nPréfixes : bronze/ · silver/ · gold/")]:::storage
+        Parquet["📦 Apache Parquet\n(Stockage Colonnaire Medallion)"]:::storage
     end
 
-    subgraph "4. Traitement, NLP & Statistiques (Couche Compute)"
-        Spark["⚡ PySpark & SciPy\nScore SDSS, Score IA (X) & Tests Shapiro/Kruskal"]:::compute
+    subgraph "4. Transformations ELT, Data Quality & Statistiques (Couche Compute)"
+        Dbt["🦆 dbt-duckdb & SciPy\nSQL -> Parquet (silver/ & gold/) · dbt test\n--target dev | --target prod · SDSS, Score IA (X) & Shapiro/Kruskal"]:::compute
     end
 
     subgraph "5. Moteur Analytique (Monde OLAP)"
@@ -69,23 +69,23 @@ graph TD
         Doc["📚 Portail Docsify & GitHub Actions\n(docs.dataskills.thomasnoel.dev)"]:::doc
     end
 
-    %% Flux Ingestion Batch & Streaming
+    %% Flux Ingestion Batch & Streaming vers bronze/
     S1 -->|Series trimestrielles NA38/NA88| Bot
     S3 -->|Stock Parquet & Delta API| Bot
     S4 -->|Matrice metiers SOC/ISCO| Bot
-    Bot -->|Archivage Raw Append-Only| OVHS3
+    Bot -->|Depot brut Append-Only : bronze/| OVHS3
 
     S2 -->|Flux Offres & Competences| StreamBot
     StreamBot -->|Push Event| Redpanda
-    Redpanda -->|Consommation Streaming| Spark
+    Redpanda -->|Consommation Python -> bronze/| OVHS3
 
-    %% Raffinage Medallion Lakehouse
-    OVHS3 -->|Gouvernance des tables| Iceberg
-    Iceberg -->|Lecture Bronze / Silver| Spark
-    Spark -->|Ecriture Parquet Silver & Gold| Iceberg
+    %% Raffinage Medallion Lakehouse via dbt-duckdb
+    OVHS3 -->|Format colonnes| Parquet
+    Parquet -->|Lecture bronze/| Dbt
+    Dbt -->|Ecriture Parquet silver/ & gold/ + dbt test| Parquet
 
     %% Moteur Analytique Zero-ETL
-    Iceberg -->|Lecture directe Couche Gold : dsr-gold-s3| Duck
+    Parquet -->|Lecture directe gold/ : dsr-staging-s3 ou dsr-prod-s3| Duck
 
     %% API comme Chef d'Orchestre
     UI -->|HTTPS /api/v1 - Zero-CORS| API
@@ -96,14 +96,14 @@ graph TD
     %% Gouvernance & Documentation
     Doc -.->|Documente & Deploie via GHCR / SSH| API
     Doc -.->|Documente & Deploie via GHCR / SSH| UI
-    Doc -.->|Documente ADR & Protocole Statistique| Spark
+    Doc -.->|Documente ADR & Protocole Statistique| Dbt
 ```
 
 ## 🎯 Purpose of this Repository
 
 Instead of scattering our documentation across multiple repositories, this dedicated space allows us to:
 1. Maintain a single source of truth for our global data models (MCD/MLD), Architecture Decision Records (`ADR-001` to `ADR-008`), domain glossary, and statistical protocols.
-2. Document our sovereign cloud infrastructure on **OVHcloud Gravelines** (VPS-3 Ubuntu 26.04 LTS, 3 S3 buckets `dsr-bronze-s3` / `dsr-silver-s3` / `dsr-gold-s3`, HashiCorp Vault Shamir/AppRole, SSH tunnels, Nginx SSL reverse proxy).
+2. Document our sovereign cloud infrastructure on **OVHcloud Gravelines** (VPS-3 Ubuntu 26.04 LTS, 2 environment-isolated S3 buckets `dsr-staging-s3` for dev/staging and `dsr-prod-s3` for prod with `bronze/` / `silver/` / `gold/` prefixes and `SSE-OMK` encryption, HashiCorp Vault Shamir/AppRole, SSH tunnels, Nginx SSL reverse proxy).
 3. Host our CI/CD pipelines, GitHub Rulesets governance, and operational runbooks (MCO).
 
 ## ⚖️ License

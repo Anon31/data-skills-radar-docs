@@ -19,7 +19,7 @@
     - [Architecture & Sécurité (Vault)](docs/api/02_architecture_et_securite)
     - [Modèle de Données (Prisma OLTP)](docs/api/03_base_de_donnees_oltp)
 
-- 🐘 Data Lakehouse (PySpark)
+- 🦆 Data Lakehouse (ELT & dbt-duckdb)
     - [1. Guide Étape par Étape](docs/lakehouse/01.guide_etape_par_etape)
     - [2. APIs France Travail (Offres & ROME)](docs/lakehouse/02.strategie_apis_francetravail)
     - [3. Écosystème INSEE (Base SIRENE V4)](docs/lakehouse/03.strategie_apis_insee_sirene)
